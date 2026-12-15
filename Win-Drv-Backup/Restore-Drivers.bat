@@ -18,7 +18,7 @@ echo ===================================================
 echo               DRIVER RESTORE UTILITY               
 echo ===================================================
 echo.
-[span_3](start_span):: --- Validate Backup Directory ---[span_3](end_span)
+:: --- Validate Backup Directory ---
 if not exist "%BACKUP_DIR%" (
     echo [ERROR] Backup directory not found at: %BACKUP_DIR%
     echo [ERROR] Please ensure the backup folder exists before restoring.
@@ -28,7 +28,7 @@ if not exist "%BACKUP_DIR%" (
 :: --- Execute Restore ---
 echo [STATUS] Source Directory: %BACKUP_DIR%
 echo [INFO] Restoring system drivers.
-[span_4](start_span)echo Please wait...[span_4](end_span)
+echo Please wait...
 echo ---------------------------------------------------
 pnputil /add-driver "%BACKUP_DIR%\*.inf" /subdirs /install
 if !errorlevel! EQU 0 (

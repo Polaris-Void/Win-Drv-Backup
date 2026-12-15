@@ -18,7 +18,7 @@ echo ===================================================
 echo               DRIVER BACKUP UTILITY                
 echo ===================================================
 echo.
-[span_1](start_span)echo [STATUS] Target Directory: %BACKUP_DIR%[span_1](end_span)
+echo [STATUS] Target Directory: %BACKUP_DIR%
 
 :: --- Create Directory ---
 if not exist "%BACKUP_DIR%" (
@@ -32,7 +32,7 @@ if not exist "%BACKUP_DIR%" (
 
 :: --- Execute Backup ---
 echo [INFO] Exporting system drivers.
-[span_2](start_span)echo Please wait...[span_2](end_span)
+echo Please wait...
 echo ---------------------------------------------------
 dism /online /export-driver /destination:"%BACKUP_DIR%"
 if !errorlevel! EQU 0 (
