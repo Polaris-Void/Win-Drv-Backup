@@ -1,6 +1,8 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
 title Driver Restore Utility
+:: Set while delayed expansion is still off, so "!" in %SystemDrive% stays literal.
+set "BACKUP_DIR=%SystemDrive%\Drivers Backup"
 
 :: --- Privilege Check ---
 :: The script path is handed to PowerShell through an environment
@@ -15,9 +17,15 @@ if not errorlevel 1 goto :ADMIN_OK
 if "%~1"=="elevated" goto :ELEVATION_FAILED
 echo [INFO] Requesting Administrator privileges...
 set "POLARIS_SELF=%~f0"
-powershell -NoProfile -Command "try { Start-Process -FilePath $env:POLARIS_SELF -ArgumentList 'elevated' -Verb RunAs -ErrorAction Stop } catch { exit 1 }"
-if errorlevel 1 goto :ELEVATION_CANCELLED
-exit /b 0
+:: Wait for the elevated copy and propagate its exit code, so a
+:: caller checking this process sees the real result (0/1/2/3),
+:: not an unconditional 0. Exit 1223 is a private sentinel for
+:: "UAC was cancelled/failed" (mapped back to 1 below), so it is
+:: not confused with the elevated copy itself exiting 1.
+powershell -NoProfile -Command "try { $p=Start-Process -FilePath $env:POLARIS_SELF -ArgumentList 'elevated' -Verb RunAs -Wait -PassThru -ErrorAction Stop; $p.WaitForExit(); if ($null -eq $p.ExitCode) { exit 1 }; exit $p.ExitCode } catch { exit 1223 }"
+set "ELEV_EXIT=%ERRORLEVEL%"
+if "%ELEV_EXIT%"=="1223" goto :ELEVATION_CANCELLED
+exit /b %ELEV_EXIT%
 
 :ELEVATION_FAILED
 echo [ERROR] Still not running as administrator after elevation.
@@ -34,8 +42,6 @@ exit /b 1
 setlocal EnableExtensions EnableDelayedExpansion
 set "RESULT=1"
 
-:: --- Configuration ---
-set "BACKUP_DIR=%SystemDrive%\Drivers Backup"
 cls
 
 echo ===================================================
