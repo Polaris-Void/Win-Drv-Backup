@@ -23,8 +23,9 @@ Two batch scripts around built-in Windows tools: `Drivers Backup.bat` exports al
 - **Full driver-store export** via DISM — every third-party `.inf` package with its files
 - **One-command restore** via `pnputil`, recursive over the backup folder
 - **Self-elevating** — both scripts request UAC automatically
-- Restore validates the backup folder exists before doing anything
-- Clear success/failure reporting with the tool's exit code
+- Restore validates the backup folder exists and contains `.inf` files, shows the package count and asks for a `Y/N` confirmation before installing anything; answering `N` changes nothing
+- Clear success/failure reporting with the tool's exit code; `3010` is reported as success with a restart required, not as a failure
+- Cancelling the UAC prompt changes nothing, and the script says so
 
 ## Requirements
 
@@ -35,7 +36,7 @@ Windows 10/11 (DISM and pnputil are built in). Administrator rights are requeste
 1. Before reinstalling Windows, run **`Win-Drv-Backup/Drivers Backup.bat`** and approve UAC.
 2. Wait for DISM to finish; drivers land in `C:\Drivers Backup`.
 3. ⚠️ **Copy `C:\Drivers Backup` to a USB drive or another disk** — a reinstall can wipe `C:`.
-4. After reinstalling, copy the folder back to `C:\Drivers Backup`, run **`Win-Drv-Backup/Drivers Restore.bat`**, approve UAC, and restart when it finishes.
+4. After reinstalling, copy the folder back to `C:\Drivers Backup`, run **`Win-Drv-Backup/Drivers Restore.bat`**, approve UAC, confirm with `Y` when asked, and restart when it finishes (required if it reports exit code `3010`).
 
 ## What it changes
 
@@ -52,7 +53,8 @@ Windows 10/11 (DISM and pnputil are built in). Administrator rights are requeste
 - ⚠️ **The backup is on `C:` by default.** If you reinstall Windows on that drive without copying it away first, the backup is gone exactly when you need it.
 - ⚠️ Restore installs **everything** in the folder, including drivers older than what Windows Update would offer. Prefer it offline, right after setup, before Windows Update.
 - Only third-party driver packages in the driver store are exported — inbox Microsoft drivers are not (Windows already has them).
-- A restart after restore is recommended; some devices only bind their driver then.
+- ⚠️ **Backups accumulate.** Running the backup again into the same folder keeps older driver versions next to the new ones — nothing is replaced or deleted — and Restore installs all of them. The backup script warns when the folder already contains packages; for a clean backup, rename or delete the old folder first, then run Backup again.
+- A restart after restore is recommended; some devices only bind their driver then. Exit code `3010` means the restore succeeded and a restart is required.
 
 ## FAQ
 
