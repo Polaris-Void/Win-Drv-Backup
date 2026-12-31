@@ -24,9 +24,9 @@ Two batch scripts around built-in Windows tools: `Drivers Backup.bat` exports al
 
 - **Full driver-store export** via DISM — every third-party `.inf` package with its files
 - **One-command restore** via `pnputil`, recursive over the backup folder
-- **Self-elevating** — both scripts request UAC automatically
+- **Self-elevating** — both scripts request UAC automatically (the administrator test does not depend on the Server service, so disabling it cannot block an elevated copy)
 - Backup asks for one confirmation before writing anything (that single confirmation explicitly says it will add to the existing packages when older ones are already in the folder); script exit codes: `0` success (including `3010`), `1` error, `2` cancelled, `3` nothing to do. The first (unelevated) process waits for the elevated copy and exits with the same code, so a caller checking `errorlevel` sees the real result; cancelling UAC exits `1`
-- Restore validates the backup folder exists and contains `.inf` files, shows the INF file count and asks for a `Y/N` confirmation before installing anything; answering `N` changes nothing
+- Restore validates the backup folder exists, really is a folder (not a file), warns with the target if it is a link/junction, and contains `.inf` files, shows the INF file count and asks for a `Y/N` confirmation before installing anything; answering `N` changes nothing
 - Clear success/failure reporting with the tool's exit code; `3010` is reported as success with a restart required, not as a failure
 - Cancelling the UAC prompt changes nothing, and the script says so
 
@@ -56,7 +56,7 @@ Windows 10/11 (DISM and pnputil are built in). Administrator rights are requeste
 - ⚠️ **The backup is on the system drive (`%SystemDrive%`, usually `C:`) by default.** If you reinstall Windows on that drive without copying it away first, the backup is gone exactly when you need it.
 - ⚠️ Restore installs **everything** in the folder, including drivers older than what Windows Update would offer. Prefer it offline, right after setup, before Windows Update.
 - Only third-party driver packages in the driver store are exported — inbox Microsoft drivers are not (Windows already has them).
-- ⚠️ **Backups accumulate.** Running the backup again into the same folder keeps older driver versions next to the new ones — nothing is replaced or deleted — and Restore installs all of them. The INF count printed after a backup is everything now in the folder, including older packages, not only what this run exported. The backup script warns and asks for confirmation when the folder already contains packages; for a clean backup, rename or delete the old folder first, then run Backup again.
+- ⚠️ **Backups accumulate.** Running the backup again into the same folder keeps older driver versions next to the new ones — nothing is replaced or deleted — and Restore installs all of them. Each backup exports into a fresh staging folder inside the backup folder first and merges it up only after counting it, so the reported fresh count is only what this run exported and `SUCCESS` (exit `0`) requires at least one package exported this run — older packages alone now report exit `3` (nothing exported) and are left untouched; the total count printed afterwards still includes older packages. The backup script warns and asks for confirmation when the folder already contains packages; for a clean backup, rename or delete the old folder first, then run Backup again.
 - A restart after restore is recommended; some devices only bind their driver then. Exit code `3010` means the restore succeeded and a restart is required.
 
 ## FAQ
