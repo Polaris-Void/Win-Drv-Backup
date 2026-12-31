@@ -12,7 +12,9 @@ set "BACKUP_DIR=%SystemDrive%\Drivers Backup"
 :: off here, so "!" in the path is literal too. The "elevated"
 :: argument marks the relaunched copy: if it still has no admin
 :: rights, it reports that instead of requesting UAC forever.
-net session >nul 2>&1
+:: The admin test uses WindowsPrincipal, not "net session", so a
+:: disabled Server service cannot block an already-elevated copy.
+powershell -NoProfile -Command "if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 0 } else { exit 1 }" >nul 2>&1
 if not errorlevel 1 goto :ADMIN_OK
 if "%~1"=="elevated" goto :ELEVATION_FAILED
 echo [INFO] Requesting Administrator privileges...
@@ -50,6 +52,14 @@ echo ===================================================
 echo.
 echo [STATUS] Target Directory: %BACKUP_DIR%
 
+:: --- The backup path must be a folder, not a file ---
+if exist "!BACKUP_DIR!" if not exist "!BACKUP_DIR!\" (
+    echo [ERROR] "!BACKUP_DIR!" exists but is not a folder.
+    echo [ERROR] Rename or delete that file first, then run Backup again.
+    goto :END
+)
+powershell -NoProfile -Command "$i=Get-Item -LiteralPath $env:BACKUP_DIR -ErrorAction SilentlyContinue; if ($i -and ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) { Write-Host ('[WARN] The backup path is a link/junction to: ' + ($i.Target -join ', ')) }"
+
 :: --- Warn about accumulated older packages ---
 set "EXISTING=0"
 dir /s /b "%BACKUP_DIR%\*.inf" >nul 2>&1
@@ -84,42 +94,62 @@ if not exist "%BACKUP_DIR%" (
 )
 
 :: --- Execute Backup ---
+:: Export into a fresh staging folder first, so the fresh count is
+:: only what THIS run exported -- never older packages already in
+:: the backup folder (SUCCESS must not rest on stale INF files).
+:: Staging lives inside the backup folder, so merging it up is a
+:: same-volume move; if the merge fails, the packages stay in
+:: staging (Restore's recursion still finds them) and the path is
+:: reported instead of being silently lost.
+set "STAGE_DIR=!BACKUP_DIR!\.export-!RANDOM!!RANDOM!"
+mkdir "!STAGE_DIR!" >nul 2>&1
+if not exist "!STAGE_DIR!\" (
+    echo [ERROR] Failed to create the staging folder inside "!BACKUP_DIR!".
+    goto :END
+)
 echo [INFO] Exporting third-party drivers.
 echo Please wait...
 echo ---------------------------------------------------
-dism /online /export-driver /destination:"%BACKUP_DIR%"
+dism /online /export-driver /destination:"!STAGE_DIR!"
 set "DISM_EXIT=!errorlevel!"
 echo ---------------------------------------------------
+set /a INF_FRESH=0
+for /r "!STAGE_DIR!" %%F in (*.inf) do set /a INF_FRESH+=1
+if "%DISM_EXIT%"=="0" goto :DISM_OK
+if "%DISM_EXIT%"=="3010" goto :DISM_OK
+echo [ERROR] Driver export failed with exit code %DISM_EXIT%.
+if not "!INF_FRESH!"=="0" echo [WARN] Partial export remains in: !STAGE_DIR!
+if "!INF_FRESH!"=="0" rmdir /s /q "!STAGE_DIR!" >nul 2>&1
+goto :END
+
+:DISM_OK
+if not "!INF_FRESH!"=="0" goto :MERGE_EXPORT
+echo [WARN] DISM finished, but no driver packages were exported this run.
+echo [WARN] This PC may have no third-party drivers to back up. Any older
+echo [WARN] packages already in the backup folder were left untouched.
+rmdir /s /q "!STAGE_DIR!" >nul 2>&1
+set "RESULT=3"
+goto :END
+
+:MERGE_EXPORT
+robocopy "!STAGE_DIR!" "!BACKUP_DIR!" /E /MOVE /IS /IT /COPY:DAT /DCOPY:DAT /XJ /R:1 /W:1 /NP /NDL /NFL /NJH /NJS >nul 2>&1
+set "MERGE_EXIT=!errorlevel!"
+if !MERGE_EXIT! LSS 8 goto :MERGED
+echo [ERROR] Exported packages could not be merged into "!BACKUP_DIR!".
+echo [ERROR] They remain in: !STAGE_DIR!
+goto :END
+
+:MERGED
+rmdir /s /q "!STAGE_DIR!" >nul 2>&1
 set /a INF_COUNT=0
 for /r "%BACKUP_DIR%" %%F in (*.inf) do set /a INF_COUNT+=1
-if "%DISM_EXIT%"=="0" (
-    if "%INF_COUNT%"=="0" (
-        echo [WARN] DISM finished, but no driver packages were exported.
-        echo [WARN] This PC may have no third-party drivers to back up.
-        set "RESULT=3"
-    ) else (
-        echo [SUCCESS] Drivers backed up successfully.
-        echo [INFO] The backup folder now contains %INF_COUNT% INF file^(s^).
-        set "RESULT=0"
-    )
-) else if "%DISM_EXIT%"=="3010" (
-    if "%INF_COUNT%"=="0" (
-        echo [WARN] DISM reported a restart is required ^(exit code 3010^), but
-        echo [WARN] no driver packages were exported. This PC may have no
-        echo [WARN] third-party drivers to back up.
-        set "RESULT=3"
-    ) else (
-        echo [SUCCESS] Drivers backed up successfully.
-        echo [INFO] Windows reports a restart is required ^(exit code 3010^).
-        echo [INFO] The backup folder now contains %INF_COUNT% INF file^(s^).
-        set "RESULT=0"
-    )
-) else (
-    echo [ERROR] Driver export failed with exit code %DISM_EXIT%.
-    set "RESULT=1"
-)
+echo [SUCCESS] Drivers backed up successfully.
+if "%DISM_EXIT%"=="3010" echo [INFO] Windows reports a restart is required ^(exit code 3010^).
+echo [INFO] Exported this run: !INF_FRESH! INF file^(s^).
+echo [INFO] The backup folder now contains %INF_COUNT% INF file^(s^) in total.
+set "RESULT=0"
 
 :END
 echo.
-timeout /t 5
+timeout /t 5 2>nul
 exit /b %RESULT%

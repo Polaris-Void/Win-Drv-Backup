@@ -12,7 +12,9 @@ set "BACKUP_DIR=%SystemDrive%\Drivers Backup"
 :: off here, so "!" in the path is literal too. The "elevated"
 :: argument marks the relaunched copy: if it still has no admin
 :: rights, it reports that instead of requesting UAC forever.
-net session >nul 2>&1
+:: The admin test uses WindowsPrincipal, not "net session", so a
+:: disabled Server service cannot block an already-elevated copy.
+powershell -NoProfile -Command "if (([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 0 } else { exit 1 }" >nul 2>&1
 if not errorlevel 1 goto :ADMIN_OK
 if "%~1"=="elevated" goto :ELEVATION_FAILED
 echo [INFO] Requesting Administrator privileges...
@@ -49,6 +51,12 @@ echo               DRIVER RESTORE UTILITY
 echo ===================================================
 echo.
 :: --- Validate Backup Directory ---
+if exist "!BACKUP_DIR!" if not exist "!BACKUP_DIR!\" (
+    echo [ERROR] "!BACKUP_DIR!" exists but is not a folder.
+    echo [ERROR] Rename or delete that file, put the backup folder there,
+    echo [ERROR] then run Restore again. Nothing was installed.
+    goto :END
+)
 if not exist "%BACKUP_DIR%" (
     echo [ERROR] Backup directory not found at: %BACKUP_DIR%
     echo [ERROR] Please ensure the backup folder exists before restoring.
@@ -62,6 +70,8 @@ if !errorlevel! NEQ 0 (
     set "RESULT=3"
     goto :END
 )
+
+powershell -NoProfile -Command "$i=Get-Item -LiteralPath $env:BACKUP_DIR -ErrorAction SilentlyContinue; if ($i -and ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) { Write-Host ('[WARN] The backup path is a link/junction to: ' + ($i.Target -join ', ')) }"
 
 :: --- Confirmation ---
 echo [STATUS] Source Directory: %BACKUP_DIR%
@@ -103,5 +113,5 @@ if "%PNP_EXIT%"=="0" (
 
 :END
 echo.
-timeout /t 5
+timeout /t 5 2>nul
 exit /b %RESULT%
